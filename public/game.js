@@ -1,195 +1,1321 @@
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
-const $ = id => document.getElementById(id);
-const socket = window.io();
-let scene, camera, renderer, clock, localId = null, roomCode = null, role = "crewmate";
-let players = new Map(), playerMeshes = new Map(), bodyMeshes = new Map();
-let move = {x:0,z:0}, keys = {}, yaw = 0, lastSend = 0, localAlive = true;
-let taskIndex = 0, taskCount = 0, tasksTotal = 0, noticeTimer = null;
-let localMesh = null, stationMeshes = [], joystickActive = false, joystickOrigin = null;
-const COLORS = [0x39c6ed,0xf34e61,0x65d58a,0xffc34e,0xb28aff,0xff8b4d,0xe9f0f5,0x5c75e8,0xe77cc0,0x9aa7b3,0x9de05c,0x9b6b4d];
-const taskNames = ["Calibrate navigation","Repair communications","Align engine core","Stabilize shields","Upload data"];
-const menu = $("menu-screen"), lobby = $("lobby-screen"), game = $("game-screen");
-const show = el => el.classList.remove("hidden"), hide = el => el.classList.add("hidden");
-function screen(which){[menu,lobby,game].forEach(hide);show(which);}
-function setError(msg){$("menu-error").textContent=msg||"";}
-function toast(msg){const n=$("notice");n.textContent=msg;n.classList.add("show");clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.classList.remove("show"),2600);}
-function name(){return $("player-name").value.trim()||"Player";}
-function connectStatus(){ $("connection").textContent=socket.connected?"CONNECTED":"RECONNECTING"; }
-socket.on("connect",connectStatus);socket.on("disconnect",connectStatus);
+"use strict";
 
-$("create-btn").onclick=()=>{setError("");socket.emit("create-room",{name:name()},res=>{if(!res?.success)return setError("Could not create room.");localId=res.playerId;roomCode=res.code;showLobby();});};
-$("join-btn").onclick=()=>{setError("");const code=$("room-code").value.trim().toUpperCase();if(code.length!==6)return setError("Enter a 6-character room code.");socket.emit("join-room",{name:name(),code},res=>{if(!res?.success)return setError(res?.message||"Could not join room.");localId=res.playerId;roomCode=res.code;showLobby();});};
-$("room-code").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z2-9]/g,""));
-function showLobby(){screen(lobby);$("lobby-code").textContent=roomCode;$("hud-code").textContent=roomCode;}
-$("copy-code").onclick=async()=>{try{await navigator.clipboard.writeText(roomCode);$("copy-code").textContent="COPIED";setTimeout(()=>$("copy-code").textContent="COPY CODE",1400);}catch{toast("Room code: "+roomCode);}};
-$("leave-btn").onclick=()=>{socket.disconnect();socket.connect();localId=null;roomCode=null;screen(menu);};
-$("start-btn").onclick=()=>socket.emit("start-game");
-$("return-btn").onclick=()=>socket.emit("return-lobby");
+/* =========================================
+   SPACE MYSTERY - MAIN GAME ENGINE
+   Multiplayer + AI + 3D + Mobile Controls
+========================================= */
 
-socket.on("room-update",data=>{
- roomCode=data.code;$("lobby-code").textContent=data.code;$("hud-code").textContent=data.code;
- $("player-count").textContent=`${data.players.length} / ${data.maxPlayers}`;
- $("start-btn").disabled=data.host!==localId||data.players.length<4||data.phase!=="lobby";
- $("lobby-hint").textContent=data.host===localId?(data.players.length<4?"Need at least 4 players to start.":"You are host. Start when everyone is ready."):"Waiting for the host to start the mission...";
- $("lobby-players").innerHTML="";
- data.players.forEach(p=>{const item=document.createElement("div");item.className="player-item"+(p.id===data.host?" host":"");const dot=document.createElement("span");dot.className="player-dot";dot.style.background=`#${COLORS[p.color%COLORS.length].toString(16).padStart(6,"0")}`;const label=document.createElement("span");label.textContent=p.name+(p.id===localId?" (YOU)":"");item.append(dot,label);$("lobby-players").append(item);});
- if(data.phase==="playing"||data.phase==="meeting"||data.phase==="ended"){
-   if(lobby.classList.contains("hidden")===false && data.phase!=="lobby") screen(game);
-   syncWorld(data);
- }
- if(data.phase==="lobby" && game.classList.contains("hidden")===false){hide(game);show(lobby);}
-});
-socket.on("game-started",data=>{
- role=data.role;localAlive=true;taskIndex=0;tasksTotal=data.tasksTotal;taskCount=0;
- $("role-banner").textContent="ROLE: "+role.toUpperCase();$("role-banner").classList.toggle("impostor",role==="impostor");
- $("task-hud").classList.toggle("hidden",role==="impostor");
- $("task-list").innerHTML=role==="crewmate"?taskNames.map((t,i)=>`<div>□ ${t}</div>`).join(""):"";
- $("task-progress").textContent=`0 / ${tasksTotal}`;$("task-progress-bar").style.width="0%";
- $("kill-btn").classList.toggle("hidden",role!=="impostor");$("mobile-kill").classList.toggle("hidden",role!=="impostor");
- screen(game);initWorld();toast(role==="impostor"?"You are an IMPOSTOR. Blend in.":"You are CREWMATE. Complete the ship tasks.");
-});
-socket.on("notice",d=>toast(d.message));
-socket.on("task-progress",d=>{taskCount=d.done;tasksTotal=d.total;updateTaskProgress();});
-socket.on("player-moved",d=>{const p=players.get(d.id);if(p){p.x=d.x;p.z=d.z;p.rotation=d.rotation;}});
-socket.on("player-killed",d=>{
- const p=players.get(d.id);if(p)p.alive=false;
- if(d.id===localId){localAlive=false;toast("You were eliminated. You can still watch the match.");}
- createBody(d.body);updateActionButtons();
-});
-socket.on("meeting-started",d=>{
- $("meeting-description").textContent=`${d.caller} called a meeting. Discuss and vote.`;
- $("vote-list").innerHTML="";$("vote-status").textContent="Choose one player or skip.";
- [...players.values()].filter(p=>p.alive).forEach(p=>{
-   if(p.id===localId)return;
-   const b=document.createElement("button");b.className="vote-option";b.textContent=p.name;
-   b.onclick=()=>castVote(p.id,b);$("vote-list").append(b);
- });
- $("skip-vote").disabled=!localAlive;
- $("skip-vote").onclick=()=>{socket.emit("cast-vote","skip");$("skip-vote").disabled=true;$("vote-status").textContent="Vote submitted.";};
- if(!localAlive){$("vote-status").textContent="You are eliminated and cannot vote.";}
- show($("meeting-overlay"));
-});
-function castVote(id,button){if(!localAlive)return;socket.emit("cast-vote",id);document.querySelectorAll(".vote-option").forEach(b=>b.disabled=true);button.classList.add("selected");$("skip-vote").disabled=true;$("vote-status").textContent="Vote submitted. Waiting for the crew...";}
-socket.on("vote-update",d=>$("vote-status").textContent=`Votes submitted: ${d.count} / ${d.total}`);
-socket.on("meeting-result",d=>{
- hide($("meeting-overlay"));
- toast(d.ejected?`${d.ejected} was ejected.`:d.tied?"Vote tied. No one was ejected.":"No one was ejected.");
-});
-socket.on("game-ended",d=>{
- hide($("meeting-overlay"));$("end-title").textContent=d.winner==="crew"?"CREW VICTORY":"IMPOSTOR VICTORY";
- $("end-title").classList.toggle("impostor-win",d.winner==="impostor");$("end-reason").textContent=d.reason;
- $("return-btn").classList.toggle("hidden",false);$("end-wait").textContent="Only the host can start a new lobby.";
- show($("end-overlay"));
-});
-function updateTaskProgress(){ $("task-progress").textContent=`${taskCount} / ${tasksTotal}`;$("task-progress-bar").style.width=`${tasksTotal?Math.min(100,taskCount/tasksTotal*100):0}%`; }
+const socket = io();
 
-function initWorld(){
- if(renderer){renderer.dispose();$("three-root").innerHTML="";playerMeshes.clear();bodyMeshes.clear();}
- scene=new THREE.Scene();scene.background=new THREE.Color(0x07111d);scene.fog=new THREE.Fog(0x07111d,28,65);
- camera=new THREE.PerspectiveCamera(55,1,.1,120);camera.position.set(0,7,10);
- renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
- renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
- $("three-root").appendChild(renderer.domElement);clock=new THREE.Clock();
- scene.add(new THREE.HemisphereLight(0x9bcfff,0x17202d,2.0));
- const key=new THREE.DirectionalLight(0xffffff,2.4);key.position.set(-8,15,7);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);
- buildShip();players.clear();
- addPlayer({id:localId,name:name(),x:0,z:0,rotation:0,color:0,alive:true});
- resize();window.addEventListener("resize",resize);renderer.setAnimationLoop(animate);
+const $ = (id) => document.getElementById(id);
+
+let myId = null;
+let myRole = "crewmate";
+let roomCode = "";
+let roomData = null;
+let gameStarted = false;
+let myTasks = [];
+let completedTasks = new Set();
+
+let scene;
+let camera;
+let renderer;
+let clock;
+let worldReady = false;
+
+let playerObjects = new Map();
+let taskObjects = [];
+let bodyObjects = [];
+
+let moveDirection = { x: 0, z: 0 };
+let keys = {};
+let lastMoveSent = 0;
+let selectedVote = null;
+
+const PLAYER_SPEED = 5;
+const MAP_SIZE = 45;
+const COLORS = [
+    0xff4655, 0x2589ff, 0xffd43b, 0x36d98b,
+    0xa855f7, 0xff8b35, 0x20d9d2, 0xf5f5f5,
+    0xff65c5, 0x9caaaf, 0x8b5a2b, 0x75e8ff,
+    0x91dc42, 0xffa1a1, 0x7777ff
+];
+
+/* =========================================
+   UI HELPERS
+========================================= */
+
+function showScreen(screenId) {
+    document.querySelectorAll(".screen").forEach(screen => {
+        screen.classList.add("hidden");
+    });
+
+    const screen = $(screenId);
+    if (screen) screen.classList.remove("hidden");
 }
-function material(color,roughness=.75,metalness=.05){return new THREE.MeshStandardMaterial({color,roughness,metalness});}
-function box(w,h,d,x,y,z,mat,cast=true){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;}
-function buildShip(){
- const floor=material(0x26394b,.9),wall=material(0x132638),trim=material(0x3c647d,.45,.5),glow=new THREE.MeshStandardMaterial({color:0x48d8ff,emissive:0x1686aa,emissiveIntensity:1.7});
- box(52,.5,52,0,-.5,0,floor,false);
- for(let i=-24;i<=24;i+=4){box(50,.025,.035,0,-.22,i,trim,false);box(.035,.025,50,i,-.22,0,trim,false);}
- box(52,6,.6,0,2.5,-25,wall);box(52,6,.6,0,2.5,25,wall);box(.6,6,50,-25,2.5,0,wall);box(.6,6,50,25,2.5,0,wall);
- for(let x=-20;x<=20;x+=10){box(.15,5.5,.15,x,2.5,-24.6,trim);box(.15,5.5,.15,x,2.5,24.6,trim);}
- for(let z=-20;z<=20;z+=10){box(.15,5.5,.15,-24.6,2.5,z,trim);box(.15,5.5,.15,24.6,2.5,z,trim);}
- // central command hub
- const hub=box(5,1.1,4,0,.25,0,material(0x263f55,.35,.55));hub.position.y=.1;
- const core=new THREE.Mesh(new THREE.CylinderGeometry(1.25,1.25,.18,32),glow);core.position.set(0,.85,0);scene.add(core);
- for(let i=0;i<8;i++){const a=i*Math.PI/4;const p=box(.25,1.2,.25,Math.cos(a)*3,.1,Math.sin(a)*3,trim);p.rotation.y=-a;}
- // workstations
- const positions=[[-12,-10],[12,-10],[-12,10],[12,10],[0,-18]];
- positions.forEach((pos,i)=>{
-   const desk=box(3,1.2,2,pos[0],.1,pos[1],material(0x1b3347,.4,.3));
-   const screen=box(1.5,.12,.9,pos[0],.85,pos[1]-.15,glow,false);screen.rotation.x=-.25;
-   const ring=new THREE.Mesh(new THREE.TorusGeometry(1.1,.055,8,32),material(0x3f91b3,.3,.6));ring.rotation.x=Math.PI/2;ring.position.set(pos[0],.95,pos[1]);scene.add(ring);
-   stationMeshes.push({x:pos[0],z:pos[1],id:"task-"+i,mesh:desk});
- });
- // ceiling lights
- for(let x=-18;x<=18;x+=9)for(let z=-18;z<=18;z+=9){const l=new THREE.PointLight(0x4acfff,1.1,9);l.position.set(x,4.3,z);scene.add(l);const panel=box(2.2,.08,.45,x,5.35,z,glow,false);}
- // star-like exterior viewport panels
- for(let z of [-24.6,24.6]){const win=box(7,2.2,.08,0,3.2,z,material(0x0b3450,.2,.4),false);win.material.emissive=new THREE.Color(0x07334c);win.material.emissiveIntensity=.8;}
+
+function notify(message) {
+    let box = $("notification");
+
+    if (!box) {
+        box = document.createElement("div");
+        box.id = "notification";
+        document.body.appendChild(box);
+    }
+
+    box.textContent = message;
+    box.classList.remove("hidden");
+
+    clearTimeout(notify.timer);
+    notify.timer = setTimeout(() => {
+        box.classList.add("hidden");
+    }, 2800);
 }
-function makeAstronaut(color){
- const g=new THREE.Group(),suit=material(COLORS[color%COLORS.length],.45,.12),dark=material(0x182b3d,.55,.2),visor=new THREE.MeshStandardMaterial({color:0x8eeaff,metalness:.65,roughness:.18,emissive:0x12394a,emissiveIntensity:.5});
- const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.65,5,10),suit);body.position.y=1.0;body.castShadow=true;g.add(body);
- const pack=new THREE.Mesh(new THREE.BoxGeometry(.42,.65,.28),dark);pack.position.set(0,1.08,-.43);g.add(pack);
- const glass=new THREE.Mesh(new THREE.SphereGeometry(.38,16,12,0,Math.PI*2,0,Math.PI*.58),visor);glass.scale.set(1.08,.72,.48);glass.position.set(0,1.42,.31);g.add(glass);
- for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.15,.28,3,7),dark);leg.position.set(side*.23,.32,0);g.add(leg);}
- const shadow=new THREE.Mesh(new THREE.CircleGeometry(.62,20),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.28}));shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;g.add(shadow);
- return g;
+
+function setText(id, value) {
+    const element = $(id);
+    if (element) element.textContent = value;
 }
-function addPlayer(p){players.set(p.id,p);if(scene&&!playerMeshes.has(p.id)){const mesh=makeAstronaut(p.color);mesh.position.set(p.x,0,p.z);scene.add(mesh);playerMeshes.set(p.id,mesh);if(p.id===localId)localMesh=mesh;}}
-function syncWorld(data){
- for(const p of data.players){if(!players.has(p.id))addPlayer(p);else Object.assign(players.get(p.id),p);}
- for(const [id,p] of players){if(!data.players.some(q=>q.id===id)){players.delete(id);const m=playerMeshes.get(id);if(m)scene.remove(m);playerMeshes.delete(id);}}
- data.bodies?.forEach(createBody);
- updateActionButtons();
+
+function setButtonEnabled(id, enabled) {
+    const button = $(id);
+    if (button) button.disabled = !enabled;
 }
-function createBody(body){
- if(!scene||bodyMeshes.has(body.id))return;
- const g=new THREE.Group();const suit=material(0x9aa8b5);const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.45,4,8),suit);torso.rotation.z=Math.PI/2;torso.position.y=.35;g.add(torso);
- const visor=new THREE.Mesh(new THREE.SphereGeometry(.27,12,8),material(0x315a70,.25,.5));visor.position.set(.35,.42,.05);g.add(visor);
- g.position.set(body.x,0,body.z);g.rotation.y=.8;scene.add(g);bodyMeshes.set(body.id,g);
+
+/* =========================================
+   MENU AND ROOM CONNECTION
+========================================= */
+
+function getPlayerName() {
+    const input = $("playerName");
+    const name = input ? input.value.trim() : "";
+
+    return name || "Player";
 }
-function resize(){if(!renderer||!camera)return;const w=$("three-root").clientWidth,h=$("three-root").clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);}
-function nearestPlayer(max=2.7,opposite=true){
- let best=null,dist=max;
- for(const p of players.values()){if(p.id===localId||!p.alive)continue;if(opposite&&p.role==="impostor"&&role==="impostor")continue;const d=Math.hypot(p.x-localMesh.position.x,p.z-localMesh.position.z);if(d<dist){dist=d;best=p;}}
- return best;
+
+function createRoom() {
+    socket.emit("create-room", {
+        name: getPlayerName()
+    }, response => {
+        handleRoomResponse(response);
+    });
 }
-function nearestBody(max=3.2){let best=null,dist=max;for(const [id,g] of bodyMeshes){const d=Math.hypot(g.position.x-localMesh.position.x,g.position.z-localMesh.position.z);if(d<dist){dist=d;best=id;}}return best;}
-function updateActionButtons(){
- const target=nearestPlayer(2.7,true),body=nearestBody(3.2);
- $("kill-btn").classList.toggle("hidden",role!=="impostor"||!target||!localAlive);
- $("mobile-kill").classList.toggle("hidden",role!=="impostor"||!target||!localAlive);
- $("report-btn").classList.toggle("hidden",!body||!localAlive);
- $("mobile-report").classList.toggle("hidden",!body||!localAlive);
+
+function joinRoom() {
+    const input = $("roomCodeInput");
+    const code = input ? input.value.trim().toUpperCase() : "";
+
+    if (!code) {
+        notify("Enter a room code first.");
+        return;
+    }
+
+    socket.emit("join-room", {
+        name: getPlayerName(),
+        code
+    }, response => {
+        handleRoomResponse(response);
+    });
 }
-function interact(){
- if(!localAlive)return;
- let nearest=null,dist=3.2;for(const s of stationMeshes){const d=Math.hypot(s.x-localMesh.position.x,s.z-localMesh.position.z);if(d<dist){nearest=s;dist=d;}}
- if(nearest&&role==="crewmate"){socket.emit("complete-task",nearest.id);toast("Task submitted: "+taskNames[stationMeshes.indexOf(nearest)%taskNames.length]);return;}
- const body=nearestBody();if(body){socket.emit("report-body",body);return;}
- toast("Move closer to a glowing station to interact.");
+
+function handleRoomResponse(response) {
+    if (!response || !response.success) {
+        notify(response?.message || "Unable to enter room.");
+        return;
+    }
+
+    myId = response.playerId;
+    roomCode = response.code;
+
+    setText("roomCodeDisplay", roomCode);
+    showScreen("lobbyScreen");
+
+    notify("Connected to room " + roomCode);
 }
-function kill(){const target=nearestPlayer(2.7,true);if(target&&role==="impostor")socket.emit("kill-player",target.id);else toast("Move closer to a crewmate.");}
-function report(){const body=nearestBody();if(body)socket.emit("report-body",body);}
-function emergency(){socket.emit("emergency-meeting");}
-$("interact-btn").onclick=interact;$("mobile-interact").onclick=interact;$("kill-btn").onclick=kill;$("mobile-kill").onclick=kill;$("report-btn").onclick=report;$("mobile-report").onclick=report;$("meeting-btn").onclick=emergency;
-window.addEventListener("keydown",e=>{keys[e.key.toLowerCase()]=true;if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase()))e.preventDefault();if(e.repeat)return;if(e.key.toLowerCase()==="e")interact();if(e.key.toLowerCase()==="k")kill();if(e.key.toLowerCase()==="r")report();if(e.key.toLowerCase()==="v")emergency();});
-window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
-const joy=$("joystick"),knob=$("stick-knob");
-function joyStart(e){joystickActive=true;joy.setPointerCapture(e.pointerId);joyMove(e);}
-function joyMove(e){if(!joystickActive)return;const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy;const len=Math.hypot(dx,dy),max=37;if(len>max){dx=dx/len*max;dy=dy/len*max;}knob.style.transform=`translate(${dx}px,${dy}px)`;move.x=dx/max;move.z=dy/max;}
-function joyEnd(){joystickActive=false;knob.style.transform="";move.x=0;move.z=0;}
-joy.addEventListener("pointerdown",joyStart);joy.addEventListener("pointermove",joyMove);joy.addEventListener("pointerup",joyEnd);joy.addEventListener("pointercancel",joyEnd);
-function animate(){
- if(!renderer||!scene)return;const dt=Math.min(clock.getDelta(),.05);
- if(localMesh&&localAlive&&$("meeting-overlay").classList.contains("hidden")){
-  let dx=move.x,dz=move.z;
-  if(keys.w||keys.arrowup)dz-=1;if(keys.s||keys.arrowdown)dz+=1;if(keys.a||keys.arrowleft)dx-=1;if(keys.d||keys.arrowright)dx+=1;
-  const len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len;}
-  if(len>.05){const speed=5.2;localMesh.position.x=THREE.MathUtils.clamp(localMesh.position.x+dx*speed*dt,-23,23);localMesh.position.z=THREE.MathUtils.clamp(localMesh.position.z+dz*speed*dt,-23,23);yaw=Math.atan2(dx,dz);localMesh.rotation.y=yaw;}
-  const now=performance.now();if(now-lastSend>55){socket.emit("player-move",{x:localMesh.position.x,z:localMesh.position.z,rotation:yaw});lastSend=now;}
-  camera.position.lerp(new THREE.Vector3(localMesh.position.x,localMesh.position.y+6.4,localMesh.position.z+8.5),.08);
-  camera.lookAt(localMesh.position.x,localMesh.position.y+.7,localMesh.position.z);
- }
- for(const [id,p] of players){const m=playerMeshes.get(id);if(!m)continue;if(id!==localId){m.position.x=THREE.MathUtils.lerp(m.position.x,p.x,.24);m.position.z=THREE.MathUtils.lerp(m.position.z,p.z,.24);m.rotation.y=p.rotation||0;}m.visible=p.alive!==false;}
- if(localMesh)localMesh.visible=localAlive;
- updateActionButtons();
- renderer.render(scene,camera);
+
+function leaveRoom() {
+    socket.disconnect();
+    window.location.reload();
 }
+
+/* =========================================
+   LOBBY AND AI PLAYERS
+========================================= */
+
+function addAI(amount) {
+    if (!roomCode) return;
+
+    socket.emit("add-ai-players", {
+        amount: Number(amount)
+    });
+}
+
+function updateLobby(data) {
+    roomData = data;
+
+    if (data.code) {
+        roomCode = data.code;
+        setText("roomCodeDisplay", data.code);
+    }
+
+    const count = data.players?.length || 0;
+    setText("playerCount", count + " / " + (data.maxPlayers || 15));
+
+    const list = $("playerList");
+
+    if (list) {
+        list.innerHTML = "";
+
+        (data.players || []).forEach(player => {
+            const item = document.createElement("div");
+            item.className = "player-item";
+
+            const name = document.createElement("span");
+            name.className = "player-name";
+            name.textContent = player.name || "Player";
+
+            const tag = document.createElement("span");
+            tag.className = "player-tag";
+
+            if (player.id === data.host) {
+                tag.textContent = "HOST";
+            } else if (player.isBot) {
+                tag.textContent = "AI PLAYER";
+            } else {
+                tag.textContent = "PLAYER";
+            }
+
+            item.append(name, tag);
+            list.appendChild(item);
+        });
+    }
+
+    const startButton = $("startGameBtn");
+
+    if (startButton) {
+        startButton.disabled =
+            data.phase !== "lobby" ||
+            data.host !== myId ||
+            count < 4;
+    }
+
+    const addButton = $("addAIButton");
+
+    if (addButton) {
+        addButton.disabled =
+            data.phase !== "lobby" ||
+            data.host !== myId ||
+            count >= (data.maxPlayers || 15);
+    }
+
+    if (data.phase === "playing") {
+        showScreen("gameScreen");
+    }
+}
+
+function startGame() {
+    if (!roomCode) return;
+
+    socket.emit("start-game");
+}
+
+/* =========================================
+   THREE.JS LOADER
+========================================= */
+
+function loadThreeJS() {
+    return new Promise((resolve, reject) => {
+        if (window.THREE) {
+            resolve();
+            return;
+        }
+
+        const script = document.createElement("script");
+        script.src =
+            "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+
+        script.onload = resolve;
+        script.onerror = () => reject(
+            new Error("Three.js could not be loaded.")
+        );
+
+        document.head.appendChild(script);
+    });
+}
+
+/* =========================================
+   3D WORLD CREATION
+========================================= */
+
+async function createWorld() {
+    if (worldReady) return;
+
+    const container = $("gameCanvasContainer");
+
+    if (!container) {
+        console.error("Missing gameCanvasContainer.");
+        return;
+    }
+
+    try {
+        await loadThreeJS();
+    } catch (error) {
+        notify("3D engine failed to load. Check your internet connection.");
+        console.error(error);
+        return;
+    }
+
+    const THREE = window.THREE;
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x050a16);
+    scene.fog = new THREE.Fog(0x050a16, 35, 95);
+
+    camera = new THREE.PerspectiveCamera(
+        65,
+        container.clientWidth / container.clientHeight,
+        0.1,
+        150
+    );
+
+    camera.position.set(0, 9, 12);
+
+    renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: "high-performance"
+    });
+
+    renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio || 1, 1.7)
+    );
+
+    renderer.setSize(
+        container.clientWidth,
+        container.clientHeight
+    );
+
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    clock = new THREE.Clock();
+
+    createLighting();
+    createFloor();
+    createSpaceStation();
+    createTasks();
+
+    worldReady = true;
+
+    window.addEventListener("resize", resizeWorld);
+
+    animate();
+}
+
+function createLighting() {
+    const THREE = window.THREE;
+
+    const ambient = new THREE.HemisphereLight(
+        0x9bcaff,
+        0x111827,
+        1.5
+    );
+
+    scene.add(ambient);
+
+    const mainLight = new THREE.DirectionalLight(
+        0xffffff,
+        2
+    );
+
+    mainLight.position.set(-12, 22, 10);
+    mainLight.castShadow = true;
+
+    scene.add(mainLight);
+
+    const blueLight = new THREE.PointLight(
+        0x007bff,
+        35,
+        35
+    );
+
+    blueLight.position.set(0, 5, 0);
+    scene.add(blueLight);
+}
+
+function createFloor() {
+    const THREE = window.THREE;
+
+    const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE),
+        new THREE.MeshStandardMaterial({
+            color: 0x17283b,
+            roughness: 0.85,
+            metalness: 0.15
+        })
+    );
+
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(
+        MAP_SIZE,
+        45,
+        0x087a9a,
+        0x24445b
+    );
+
+    grid.position.y = 0.025;
+    scene.add(grid);
+}
+
+function createRoomBox(x, z, width, depth, color) {
+    const THREE = window.THREE;
+
+    const material = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.7,
+        metalness: 0.25
+    });
+
+    const wallHeight = 3.5;
+    const wallThickness = 0.35;
+
+    const walls = [
+        [x, z - depth / 2, width, wallThickness],
+        [x, z + depth / 2, width, wallThickness],
+        [x - width / 2, z, wallThickness, depth],
+        [x + width / 2, z, wallThickness, depth]
+    ];
+
+    walls.forEach(([wx, wz, w, d]) => {
+        const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(w, wallHeight, d),
+            material
+        );
+
+        wall.position.set(wx, wallHeight / 2, wz);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        scene.add(wall);
+    });
+
+    const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(width - 0.7, 0.08, depth - 0.7),
+        new THREE.MeshStandardMaterial({
+            color: 0x1b3852,
+            metalness: 0.5,
+            roughness: 0.4
+        })
+    );
+
+    panel.position.set(x, 0.08, z);
+    scene.add(panel);
+}
+
+function createStationDecoration(x, z, color) {
+    const THREE = window.THREE;
+
+    const object = new THREE.Group();
+
+    const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.7, 0.8, 0.35, 16),
+        new THREE.MeshStandardMaterial({
+            color: 0x263d58,
+            metalness: 0.7,
+            roughness: 0.3
+        })
+    );
+
+    base.position.y = 0.18;
+    object.add(base);
+
+    const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 16, 12),
+        new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.65
+        })
+    );
+
+    core.position.y = 0.65;
+    object.add(core);
+
+    object.position.set(x, 0, z);
+    scene.add(object);
+}
+
+function createSpaceStation() {
+    // Central command area
+    createRoomBox(0, 0, 13, 11, 0x27435d);
+
+    // Four station sections
+    createRoomBox(-15, -13, 11, 9, 0x253b55);
+    createRoomBox(15, -13, 11, 9, 0x263b52);
+    createRoomBox(-15, 13, 11, 9, 0x263b52);
+    createRoomBox(15, 13, 11, 9, 0x253b55);
+
+    // Connecting corridors
+    const THREE = window.THREE;
+
+    const corridors = [
+        [-8, 0, 4, 5, 0x1c344b],
+        [8, 0, 4, 5, 0x1c344b],
+        [0, -7, 5, 4, 0x1c344b],
+        [0, 7, 5, 4, 0x1c344b]
+    ];
+
+    corridors.forEach(([x, z, w, d, color]) => {
+        const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(w, 0.12, d),
+            new THREE.MeshStandardMaterial({
+                color,
+                metalness: 0.5,
+                roughness: 0.5
+            })
+        );
+
+        mesh.position.set(x, 0.1, z);
+        scene.add(mesh);
+    });
+
+    createStationDecoration(0, 0, 0x00eaff);
+    createStationDecoration(-15, -13, 0x36f5a2);
+    createStationDecoration(15, -13, 0xa855f7);
+    createStationDecoration(-15, 13, 0xffc45e);
+    createStationDecoration(15, 13, 0xff4565);
+}
+
+/* =========================================
+   TASK OBJECTS
+========================================= */
+
+function createTasks() {
+    const positions = [
+        [-15, -13],
+        [15, -13],
+        [-15, 13],
+        [15, 13],
+        [0, 0]
+    ];
+
+    positions.forEach((position, index) => {
+        const object = createTaskMarker(
+            position[0],
+            position[1],
+            index
+        );
+
+        taskObjects.push(object);
+    });
+}
+
+function createTaskMarker(x, z, index) {
+    const THREE = window.THREE;
+
+    const group = new THREE.Group();
+
+    const base = new THREE.Mesh(
+        new THREE.BoxGeometry(1.3, 1.1, 0.8),
+        new THREE.MeshStandardMaterial({
+            color: 0x203a54,
+            metalness: 0.65,
+            roughness: 0.3
+        })
+    );
+
+    base.position.y = 0.55;
+    group.add(base);
+
+    const screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.55, 0.08),
+        new THREE.MeshStandardMaterial({
+            color: 0x00bde8,
+            emissive: 0x007b9a,
+            emissiveIntensity: 0.8
+        })
+    );
+
+    screen.position.set(0, 0.75, 0.43);
+    group.add(screen);
+
+    group.position.set(x, 0, z);
+    group.userData.taskIndex = index;
+
+    scene.add(group);
+
+    return group;
+}
+
+/* =========================================
+   PLAYER MODEL
+========================================= */
+
+function createPlayerModel(color) {
+    const THREE = window.THREE;
+
+    const group = new THREE.Group();
+
+    const bodyMaterial = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.45,
+        metalness: 0.2
+    });
+
+    const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.55, 0.65, 5, 10),
+        bodyMaterial
+    );
+
+    body.position.y = 0.9;
+    body.castShadow = true;
+    group.add(body);
+
+    const visor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.4, 18, 12),
+        new THREE.MeshStandardMaterial({
+            color: 0x83e8ff,
+            metalness: 0.75,
+            roughness: 0.12,
+            emissive: 0x103b58,
+            emissiveIntensity: 0.5
+        })
+    );
+
+    visor.scale.set(1, 0.65, 0.42);
+    visor.position.set(0, 1.2, 0.46);
+    group.add(visor);
+
+    const pack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.7, 0.35),
+        bodyMaterial
+    );
+
+    pack.position.set(0, 0.9, -0.48);
+    group.add(pack);
+
+    const shadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.7, 20),
+        new THREE.MeshBasicMaterial({
+            color: 0x000000,
+            transparent: true,
+            opacity: 0.25
+        })
+    );
+
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.03;
+    group.add(shadow);
+
+    return group;
+}
+
+function getPlayerColor(player) {
+    if (typeof player.color === "number") {
+        return player.color;
+    }
+
+    if (typeof player.color === "string") {
+        const parsed = Number(player.color.replace("#", "0x"));
+        if (!Number.isNaN(parsed)) return parsed;
+    }
+
+    const index = Math.abs(
+        String(player.id || player.name || "0")
+            .split("")
+            .reduce((sum, char) => sum + char.charCodeAt(0), 0)
+    ) % COLORS.length;
+
+    return COLORS[index];
+}
+
+function updatePlayerModel(player) {
+    if (!scene || !player || !player.id) return;
+
+    let object = playerObjects.get(player.id);
+
+    if (!object) {
+        object = createPlayerModel(getPlayerColor(player));
+        scene.add(object);
+        playerObjects.set(player.id, object);
+    }
+
+    object.position.x = Number(player.x) || 0;
+    object.position.z = Number(player.z) || 0;
+
+    if (typeof player.rotation === "number") {
+        object.rotation.y = player.rotation;
+    }
+
+    object.visible = player.alive !== false;
+
+    object.userData.playerId = player.id;
+}
+
+function syncPlayers(players) {
+    if (!worldReady) return;
+
+    const activeIds = new Set();
+
+    (players || []).forEach(player => {
+        activeIds.add(player.id);
+        updatePlayerModel(player);
+    });
+
+    for (const [id, object] of playerObjects.entries()) {
+        if (!activeIds.has(id)) {
+            scene.remove(object);
+            playerObjects.delete(id);
+        }
+    }
+}
+
+/* =========================================
+   CAMERA AND RENDER LOOP
+========================================= */
+
+function animate() {
+    if (!worldReady) return;
+
+    requestAnimationFrame(animate);
+
+    const delta = Math.min(clock.getDelta(), 0.05);
+
+    const me = playerObjects.get(myId);
+
+    if (me) {
+        const target = new window.THREE.Vector3(
+            me.position.x,
+            8,
+            me.position.z + 10
+        );
+
+        camera.position.lerp(target, 0.08);
+
+        camera.lookAt(
+            me.position.x,
+            me.position.y + 0.5,
+            me.position.z
+        );
+    }
+
+    taskObjects.forEach((task, index) => {
+        if (!completedTasks.has(index)) {
+            task.rotation.y += delta * 0.3;
+        }
+    });
+
+    renderer.render(scene, camera);
+}
+
+function resizeWorld() {
+    if (!renderer || !camera) return;
+
+    const container = $("gameCanvasContainer");
+
+    if (!container) return;
+
+    camera.aspect =
+        container.clientWidth / container.clientHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        container.clientWidth,
+        container.clientHeight
+    );
+}
+
+/* =========================================
+   MOVEMENT - KEYBOARD
+========================================= */
+
+window.addEventListener("keydown", event => {
+    keys[event.key.toLowerCase()] = true;
+
+    if (
+        ["w", "a", "s", "d", "arrowup",
+         "arrowdown", "arrowleft", "arrowright", " "]
+            .includes(event.key.toLowerCase())
+    ) {
+        event.preventDefault();
+    }
+});
+
+window.addEventListener("keyup", event => {
+    keys[event.key.toLowerCase()] = false;
+});
+
+function getKeyboardDirection() {
+    let x = 0;
+    let z = 0;
+
+    if (keys.w || keys.arrowup) z -= 1;
+    if (keys.s || keys.arrowdown) z += 1;
+    if (keys.a || keys.arrowleft) x -= 1;
+    if (keys.d || keys.arrowright) x += 1;
+
+    return { x, z };
+}
+
+function updateMovement() {
+    if (!gameStarted || !myId) return;
+
+    const keyboard = getKeyboardDirection();
+
+    let x = keyboard.x + moveDirection.x;
+    let z = keyboard.z + moveDirection.z;
+
+    const length = Math.hypot(x, z);
+
+    if (length > 1) {
+        x /= length;
+        z /= length;
+    }
+
+    if (Math.abs(x) < 0.05 && Math.abs(z) < 0.05) {
+        return;
+    }
+
+    const me = playerObjects.get(myId);
+
+    if (me) {
+        me.position.x += x * PLAYER_SPEED * 0.016;
+        me.position.z += z * PLAYER_SPEED * 0.016;
+
+        me.position.x = Math.max(-21, Math.min(21, me.position.x));
+        me.position.z = Math.max(-21, Math.min(21, me.position.z));
+
+        me.rotation.y = Math.atan2(x, z);
+    }
+
+    const now = Date.now();
+
+    if (now - lastMoveSent > 65 && me) {
+        lastMoveSent = now;
+
+        socket.emit("player-move", {
+            x: me.position.x,
+            z: me.position.z,
+            rotation: me.rotation.y
+        });
+    }
+}
+
+setInterval(updateMovement, 16);
+
+/* =========================================
+   MOBILE JOYSTICK
+========================================= */
+
+function setupJoystick() {
+    const area = $("joystickArea");
+    const knob = $("joystickKnob");
+
+    if (!area || !knob) return;
+
+    let activePointer = null;
+
+    function moveJoystick(event) {
+        const rect = area.getBoundingClientRect();
+
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+
+        let dx = event.clientX - centerX;
+        let dy = event.clientY - centerY;
+
+        const maxDistance = rect.width * 0.32;
+        const distance = Math.hypot(dx, dy);
+
+        if (distance > maxDistance) {
+            dx = dx / distance * maxDistance;
+            dy = dy / distance * maxDistance;
+        }
+
+        knob.style.transform =
+            `translate(${dx}px, ${dy}px)`;
+
+        moveDirection.x = dx / maxDistance;
+        moveDirection.z = dy / maxDistance;
+    }
+
+    area.addEventListener("pointerdown", event => {
+        activePointer = event.pointerId;
+        area.setPointerCapture(activePointer);
+        moveJoystick(event);
+    });
+
+    area.addEventListener("pointermove", event => {
+        if (event.pointerId !== activePointer) return;
+        moveJoystick(event);
+    });
+
+    function resetJoystick() {
+        activePointer = null;
+        moveDirection = { x: 0, z: 0 };
+        knob.style.transform = "translate(0px, 0px)";
+    }
+
+    area.addEventListener("pointerup", resetJoystick);
+    area.addEventListener("pointercancel", resetJoystick);
+}
+
+/* =========================================
+   TASK SYSTEM
+========================================= */
+
+function showTasks(tasks) {
+    myTasks = Array.isArray(tasks) ? tasks : [];
+
+    const list = $("taskList");
+    if (!list) return;
+
+    list.innerHTML = "";
+
+    myTasks.forEach((task, index) => {
+        const item = document.createElement("div");
+
+        item.textContent =
+            "□ " + (task.name || "Station Task");
+
+        item.dataset.taskIndex = index;
+
+        list.appendChild(item);
+    });
+
+    updateTaskProgress();
+}
+
+function updateTaskProgress(done, total) {
+    const progress = $("taskProgress");
+
+    if (!progress) return;
+
+    let percentage = 0;
+
+    if (typeof done === "number" && typeof total === "number" && total > 0) {
+        percentage = (done / total) * 100;
+    } else if (myTasks.length > 0) {
+        percentage =
+            (completedTasks.size / myTasks.length) * 100;
+    }
+
+    progress.style.width =
+        Math.max(0, Math.min(100, percentage)) + "%";
+}
+
+function completeNearbyTask() {
+    if (!gameStarted) return;
+
+    if (myRole === "impostor") {
+        tryKillNearbyPlayer();
+        return;
+    }
+
+    const me = playerObjects.get(myId);
+
+    if (!me) return;
+
+    let nearestIndex = -1;
+    let nearestDistance = Infinity;
+
+    taskObjects.forEach((task, index) => {
+        const distance = me.position.distanceTo(task.position);
+
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestIndex = index;
+        }
+    });
+
+    if (nearestIndex === -1 || nearestDistance > 3.5) {
+        notify("Move closer to a task station.");
+        return;
+    }
+
+    if (completedTasks.has(nearestIndex)) {
+        notify("This station is already completed.");
+        return;
+    }
+
+    const task = myTasks[nearestIndex];
+
+    socket.emit("complete-task", {
+        taskId: task?.id
+    });
+
+    completedTasks.add(nearestIndex);
+
+    const listItem = $("taskList")?.children[nearestIndex];
+
+    if (listItem) {
+        listItem.textContent =
+            "✓ " + (task?.name || "Station Task");
+    }
+
+    updateTaskProgress();
+
+    notify("Task completed.");
+}
+
+/* =========================================
+   IMPOSTOR ACTION
+========================================= */
+
+function tryKillNearbyPlayer() {
+    const me = playerObjects.get(myId);
+
+    if (!me) return;
+
+    let targetId = null;
+    let nearestDistance = Infinity;
+
+    for (const [id, object] of playerObjects.entries()) {
+        if (id === myId || !object.visible) continue;
+
+        const distance = me.position.distanceTo(object.position);
+
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            targetId = id;
+        }
+    }
+
+    if (!targetId || nearestDistance > 3.2) {
+        notify("No player nearby.");
+        return;
+    }
+
+    socket.emit("kill-player", {
+        targetId
+    });
+}
+
+/* =========================================
+   REPORT AND EMERGENCY
+========================================= */
+
+function reportBody() {
+    if (!gameStarted) return;
+
+    socket.emit("report-body");
+}
+
+function callEmergency() {
+    if (!gameStarted) return;
+
+    socket.emit("emergency-meeting");
+}
+
+/* =========================================
+   MEETING AND VOTING
+========================================= */
+
+function startMeeting(data) {
+    gameStarted = false;
+
+    showScreen("meetingScreen");
+
+    setText(
+        "meetingTimer",
+        "Discuss and vote. Meeting called by " +
+        (data.caller || "a player")
+    );
+
+    renderVotingPlayers();
+
+    notify("Meeting started!");
+}
+
+function renderVotingPlayers() {
+    const container = $("votingPlayers");
+
+    if (!container || !roomData) return;
+
+    container.innerHTML = "";
+
+    (roomData.players || []).forEach(player => {
+        if (!player.alive) return;
+        if (player.id === myId) return;
+
+        const button = document.createElement("button");
+
+        button.className = "vote-player";
+        button.textContent = player.name || "Player";
+
+        button.addEventListener("click", () => {
+            selectedVote = player.id;
+
+            container.querySelectorAll(".vote-player")
+                .forEach(item => item.classList.remove("selected"));
+
+            button.classList.add("selected");
+
+            socket.emit("cast-vote", {
+                targetId: selectedVote
+            });
+
+            notify("Vote submitted.");
+        });
+
+        container.appendChild(button);
+    });
+}
+
+function skipVote() {
+    socket.emit("cast-vote", {
+        targetId: null
+    });
+
+    notify("Vote skipped.");
+}
+
+function meetingResult(data) {
+    if (data.tied) {
+        notify("Voting ended in a tie.");
+    } else if (data.skipped) {
+        notify("Nobody was ejected.");
+    } else if (data.ejected) {
+        notify("A player was ejected.");
+    }
+
+    selectedVote = null;
+}
+
+/* =========================================
+   GAME END
+========================================= */
+
+function endGame(data) {
+    gameStarted = false;
+
+    showScreen("endScreen");
+
+    const impostorsWon = data.winner === "impostor";
+
+    setText(
+        "endIcon",
+        impostorsWon ? "☠" : "🚀"
+    );
+
+    setText(
+        "endTitle",
+        impostorsWon ? "IMPOSTORS WIN" : "CREWMATES WIN"
+    );
+
+    setText(
+        "endReason",
+        data.reason || "The mission has ended."
+    );
+}
+
+function returnToLobby() {
+    socket.emit("return-lobby");
+    gameStarted = false;
+    completedTasks.clear();
+
+    showScreen("lobbyScreen");
+}
+
+/* =========================================
+   SERVER EVENTS
+========================================= */
+
+socket.on("connect", () => {
+    console.log("Connected to SPACE MYSTERY server.");
+});
+
+socket.on("disconnect", () => {
+    notify("Connection lost. Refresh to reconnect.");
+});
+
+socket.on("notice", data => {
+    notify(
+        typeof data === "string"
+            ? data
+            : data?.message || "Game update"
+    );
+});
+
+socket.on("room-update", data => {
+    updateLobby(data);
+
+    if (data.phase === "playing") {
+        showScreen("gameScreen");
+        createWorld().then(() => {
+            syncPlayers(data.players);
+        });
+    }
+
+    if (data.phase === "lobby") {
+        gameStarted = false;
+        showScreen("lobbyScreen");
+    }
+
+    if (data.phase === "meeting") {
+        startMeeting({
+            caller: "Player"
+        });
+    }
+
+    if (worldReady && data.players) {
+        syncPlayers(data.players);
+    }
+
+    if (typeof data.tasksDone === "number") {
+        updateTaskProgress(
+            data.tasksDone,
+            data.tasksTotal || 0
+        );
+    }
+});
+
+socket.on("game-started", async data => {
+    myRole = data.role || "crewmate";
+    gameStarted = true;
+
+    completedTasks.clear();
+
+    setText(
+        "roleDisplay",
+        myRole.toUpperCase()
+    );
+
+    if (myRole === "impostor") {
+        setText("roleDisplay", "IMPOSTOR");
+    }
+
+    showTasks(data.tasks || []);
+
+    showScreen("gameScreen");
+
+    await createWorld();
+
+    if (roomData?.players) {
+        syncPlayers(roomData.players);
+    }
+
+    notify("Mission started!");
+});
+
+socket.on("bots-moved", data => {
+    if (!worldReady) return;
+
+    const players = Array.isArray(data)
+        ? data
+        : data?.players || [];
+
+    players.forEach(player => {
+        updatePlayerModel(player);
+    });
+});
+
+socket.on("player-moved", data => {
+    if (!worldReady || !data) return;
+
+    const player = data.player || data;
+
+    if (player.id) {
+        updatePlayerModel(player);
+    }
+});
+
+socket.on("player-killed", data => {
+    if (!worldReady || !data) return;
+
+    const playerId = data.targetId || data.playerId;
+    const object = playerObjects.get(playerId);
+
+    if (object) {
+        object.visible = false;
+    }
+
+    notify("A player has been eliminated.");
+});
+
+socket.on("task-progress", data => {
+    if (!data) return;
+
+    updateTaskProgress(
+        data.done ?? data.tasksDone,
+        data.total ?? data.tasksTotal
+    );
+});
+
+socket.on("meeting-started", data => {
+    startMeeting(data || {});
+});
+
+socket.on("vote-update", data => {
+    if (!data) return;
+
+    setText(
+        "meetingTimer",
+        "Votes received: " + (data.votes || 0)
+    );
+});
+
+socket.on("meeting-result", data => {
+    meetingResult(data || {});
+
+    setTimeout(() => {
+        if (roomData?.phase === "playing") {
+            showScreen("gameScreen");
+            gameStarted = true;
+        }
+    }, 1800);
+});
+
+socket.on("game-ended", data => {
+    endGame(data || {});
+});
+
+/* =========================================
+   BUTTON CONNECTIONS
+========================================= */
+
+function bindButton(id, callback) {
+    const element = $(id);
+
+    if (element) {
+        element.addEventListener("click", callback);
+    }
+}
+
+bindButton("createRoomBtn", createRoom);
+bindButton("joinRoomBtn", joinRoom);
+bindButton("startGameBtn", startGame);
+bindButton("leaveRoomBtn", leaveRoom);
+bindButton("addAIButton", () => addAI(2));
+
+bindButton("interactButton", completeNearbyTask);
+bindButton("reportButton", reportBody);
+bindButton("emergencyButton", callEmergency);
+
+bindButton("skipVoteBtn", skipVote);
+bindButton("returnLobbyBtn", returnToLobby);
+
+// Optional AI amount buttons.
+document.querySelectorAll("[data-ai-count]").forEach(button => {
+    button.addEventListener("click", () => {
+        addAI(button.dataset.aiCount);
+    });
+});
+
+/* =========================================
+   INITIALIZATION
+========================================= */
+
+setupJoystick();
+
+showScreen("mainMenu");
+
+console.log("SPACE MYSTERY game client loaded.");

@@ -1,3 +1,4 @@
+
 services:
   - type: web
     name: space-mystery
@@ -5,5 +6,4 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: npm start
-    healthCheckPath: /health
-    autoDeploy: true
+    healthCheckPath: /
