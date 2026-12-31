@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#07111f">
+  <title>SPACE MYSTERY</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-shell">
+    <div id="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><span>SPACE <b>MYSTERY</b></span></div>
+      <div class="top-status"><span class="live-dot"></span><span id="connection">CONNECTING</span></div>
+    </div>
+
+    <main id="menu-screen" class="screen">
+      <div class="hero">
+        <div class="eyebrow">MULTIPLAYER SPACE DEDUCTION</div>
+        <h1>TRUST IS<br><span>THE RAREST</span><br>RESOURCE.</h1>
+        <p>Work together. Finish the ship's tasks. Find the impostor before the lights go out.</p>
+      </div>
+      <section class="menu-card">
+        <label for="player-name">YOUR CALLSIGN</label>
+        <input id="player-name" maxlength="16" placeholder="Enter your name" autocomplete="nickname">
+        <button id="create-btn" class="primary">CREATE ROOM <span>↗</span></button>
+        <div class="or-line"><span>OR JOIN A CREW</span></div>
+        <div class="join-row">
+          <input id="room-code" maxlength="6" placeholder="ROOM CODE" autocomplete="off">
+          <button id="join-btn" class="secondary">JOIN</button>
+        </div>
+        <div id="menu-error" class="error" role="alert"></div>
+      </section>
+      <div class="menu-foot"><span>4–15 PLAYERS</span><span>PHONE + DESKTOP</span><span>ONLINE MULTIPLAYER</span></div>
+    </main>
+
+    <main id="lobby-screen" class="screen hidden">
+      <div class="lobby-head">
+        <div><div class="eyebrow">YOUR AIRLOCK IS READY</div><h2>CREW LOBBY</h2></div>
+        <button id="leave-btn" class="quiet">LEAVE ROOM</button>
+      </div>
+      <div class="room-code-card"><span>SHARE THIS ROOM CODE</span><strong id="lobby-code">------</strong><button id="copy-code" class="secondary small">COPY CODE</button></div>
+      <div class="player-panel">
+        <div class="panel-title"><span>CREW MANIFEST</span><span id="player-count">0 / 15</span></div>
+        <div id="lobby-players" class="player-list"></div>
+      </div>
+      <div class="lobby-bottom">
+        <p id="lobby-hint">Waiting for at least 4 players...</p>
+        <button id="start-btn" class="primary" disabled>START MISSION <span>→</span></button>
+      </div>
+    </main>
+
+    <main id="game-screen" class="screen game-screen hidden">
+      <div id="three-root"></div>
+      <div class="hud-top">
+        <div class="hud-pill"><span class="live-dot"></span><span id="hud-phase">MISSION IN PROGRESS</span></div>
+        <div class="hud-pill">ROOM <b id="hud-code">------</b></div>
+      </div>
+      <div class="task-hud" id="task-hud">
+        <div class="task-head"><span>CREW OBJECTIVES</span><b id="task-progress">0 / 0</b></div>
+        <div class="progress-track"><div id="task-progress-bar"></div></div>
+        <div id="task-list"></div>
+      </div>
+      <div class="role-banner" id="role-banner">ROLE: CREWMATE</div>
+      <div class="bottom-hud">
+        <div class="move-help" id="move-help">WASD / ARROWS · MOVE &nbsp; E · INTERACT</div>
+        <div class="action-buttons">
+          <button id="interact-btn" class="action-btn">INTERACT <small>E</small></button>
+          <button id="report-btn" class="action-btn danger hidden">REPORT <small>R</small></button>
+          <button id="kill-btn" class="action-btn danger hidden">ELIMINATE <small>K</small></button>
+          <button id="meeting-btn" class="action-btn">MEETING <small>V</small></button>
+        </div>
+      </div>
+      <div id="joystick" class="joystick"><div id="stick-knob"></div></div>
+      <div id="mobile-actions" class="mobile-actions">
+        <button id="mobile-interact">E</button><button id="mobile-kill" class="danger hidden">K</button>
+        <button id="mobile-report" class="danger hidden">R</button>
+      </div>
+      <div id="notice" class="notice"></div>
+    </main>
+
+    <section id="meeting-overlay" class="overlay hidden">
+      <div class="meeting-card">
+        <div class="eyebrow">EMERGENCY ASSEMBLY</div>
+        <h2>WHO IS THE<br><span>IMPOSTOR?</span></h2>
+        <p id="meeting-description">Discuss and cast your vote. You have 30 seconds.</p>
+        <div id="vote-list" class="vote-list"></div>
+        <button id="skip-vote" class="secondary">SKIP VOTE</button>
+        <div id="vote-status" class="muted"></div>
+      </div>
+    </section>
+
+    <section id="end-overlay" class="overlay hidden">
+      <div class="end-card">
+        <div class="eyebrow">MISSION REPORT</div>
+        <h2 id="end-title">CREW VICTORY</h2>
+        <p id="end-reason"></p>
+        <button id="return-btn" class="primary">RETURN TO LOBBY →</button>
+        <p id="end-wait" class="muted"></p>
+      </div>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
