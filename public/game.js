@@ -25,8 +25,11 @@ function box(parent,x,y,z,w,h,d,material,bevel=false){const geo=bevel?new THREE.
 function cylinder(parent,x,y,z,r1,r2,h,material,seg=24){const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
 function wall(parent,x,z,w,d,h=3.4){box(parent,x,h/2,z,w,h,d,mat(0x273b4a,.55,.48));box(parent,x,h-.28,z,w+.04,.12,d+.04,mat(0x607989,.4,.55));}
 function makeRoom(parent,x,z,w,d,floorColor,trimColor,name){
- const floor=box(parent,x,.04,z,w,.12,d,mat(floorColor,.78,.12));
- box(parent,x,.12,z,w+.12,.08,d+.12,mat(trimColor,.42,.45));
+ const floor=box(parent,x,.04,z,w,.12,d,mat(0x46545d,.82,.08));
+ box(parent,x,.12,z,w+.18,.09,d+.18,mat(0x172633,.48,.38));
+ // Coloured hazard stripe and metallic wall skirting, like a finished game level.
+ box(parent,x,.19,z-d/2+.18,w-.25,.055,.09,mat(trimColor,.38,.22));
+ box(parent,x,.19,z+d/2-.18,w-.25,.055,.09,mat(trimColor,.38,.22));
  // room floor grid inlays
  const line=mat(0x718a98,.65,.3);
  for(let xx=x-w/2+1;xx<x+w/2;xx+=2)box(parent,xx,.112,z,.025,.012,d-.25,line);
@@ -40,8 +43,9 @@ function makeRoom(parent,x,z,w,d,floorColor,trimColor,name){
  wall(parent,x+w/2,z-(gap/2+halfD/2),.22,halfD);
  wall(parent,x+w/2,z+(gap/2+halfD/2),.22,halfD);
  // illuminated nameplate
- const sign=box(parent,x,2.65,z-d/2+.28,Math.min(w*.7,7),.42,.12,mat(trimColor,.35,.5));
- const glow=new THREE.PointLight(trimColor,1.15,7);glow.position.set(x,2.8,z-d/2+.6);parent.add(glow);
+ const sign=box(parent,x,2.65,z-d/2+.28,Math.min(w*.7,7),.42,.12,mat(0x101d29,.35,.5));
+ box(parent,x,2.65,z-d/2+.205,Math.min(w*.7,7)-.16,.25,.035,new THREE.MeshStandardMaterial({color:trimColor,emissive:trimColor,emissiveIntensity:.5,roughness:.4}));
+ const glow=new THREE.PointLight(trimColor,1.4,8);glow.position.set(x,2.8,z-d/2+.6);parent.add(glow);
  return floor;
 }
 function consoleUnit(parent,x,z,color=0x31cde0,w=2.2){
