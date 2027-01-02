@@ -30,3 +30,19 @@ main{position:relative;z-index:1}.screen{display:none;min-height:calc(100vh - 76
 .progress-track div{border-radius:9px;background:linear-gradient(90deg,#5ce6a8,#d4ef70)}
 .notification{border:2px solid #8aa6b6;border-radius:12px;background:#172e42;box-shadow:0 6px 20px #0006}
 @media(max-width:760px){.hud-card{border-radius:11px}.game-actions button{border-radius:11px}}
+
+
+/* Three-dimensional third-person station renderer */
+#gameCanvasContainer{position:absolute;inset:0;overflow:hidden;background:#050a12;touch-action:none}
+#gameCanvasContainer canvas{display:block;width:100%;height:100%;outline:0}
+.game-screen{isolation:isolate}
+.game-hud{z-index:5}
+.game-header{z-index:6}
+#joystickArea{z-index:8;backdrop-filter:blur(5px)}
+.game-actions{z-index:8}
+.hud-card{z-index:7;max-height:42%;overflow:auto}
+@media(max-width:760px){
+ .game-screen{height:calc(100dvh - 64px);min-height:460px}
+ .hud-card{max-height:34%;width:168px}
+ #joystickArea{display:block;width:112px;height:112px;bottom:22px}
+}
