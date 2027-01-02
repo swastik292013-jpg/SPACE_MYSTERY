@@ -100,22 +100,44 @@ function buildStation(){
  worldReady=true;resize3D();animate();
 }
 function createAvatar(p){
- const g=new THREE.Group(),bodyMat=new THREE.MeshStandardMaterial({color:p.color||0x2589ff,roughness:.3,metalness:.12});
- const body=new THREE.Group();
- const torso=new THREE.Mesh(new THREE.CylinderGeometry(.58,.58,1.12,24),bodyMat);torso.position.y=1.02;torso.castShadow=true;body.add(torso);
- const capTop=new THREE.Mesh(new THREE.SphereGeometry(.58,24,16),bodyMat);capTop.position.y=1.56;capTop.scale.y=.72;capTop.castShadow=true;body.add(capTop);
- const capBottom=new THREE.Mesh(new THREE.SphereGeometry(.58,24,16),bodyMat);capBottom.position.y=.48;capBottom.scale.y=.62;capBottom.castShadow=true;body.add(capBottom);
- g.add(body);
- const pack=new THREE.Mesh(new THREE.BoxGeometry(.48,.92,.52),bodyMat);pack.position.set(-.52,.92,.08);pack.castShadow=true;g.add(pack);
- const visorMat=new THREE.MeshPhysicalMaterial({color:0x9deaff,metalness:.45,roughness:.13,clearcoat:1,clearcoatRoughness:.08});
- const visor=new THREE.Mesh(new THREE.SphereGeometry(.43,24,16,0,Math.PI*2,0,Math.PI*.55),visorMat);visor.scale.set(1,.72,.35);visor.position.set(0,1.36,.48);g.add(visor);
- const shine=new THREE.Mesh(new THREE.SphereGeometry(.1,12,8),new THREE.MeshBasicMaterial({color:0xffffff}));shine.scale.set(1,.5,.25);shine.position.set(-.15,1.52,.77);g.add(shine);
- const shadow=new THREE.Mesh(new THREE.CircleGeometry(.72,24),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.35}));shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;g.add(shadow);
+ const g=new THREE.Group();
+ const suit=new THREE.MeshStandardMaterial({color:p.color||0x2589ff,roughness:.38,metalness:.04});
+ const outline=new THREE.MeshBasicMaterial({color:0x10151d,side:THREE.BackSide});
+ const glass=new THREE.MeshPhysicalMaterial({color:0x9eeaff,metalness:.32,roughness:.12,clearcoat:1,clearcoatRoughness:.05});
+ // Smooth, rounded bean-shaped astronaut body.
+ const profile=[
+  new THREE.Vector2(0,.18),new THREE.Vector2(.34,.18),new THREE.Vector2(.48,.28),
+  new THREE.Vector2(.53,.48),new THREE.Vector2(.54,.82),new THREE.Vector2(.55,1.15),
+  new THREE.Vector2(.52,1.43),new THREE.Vector2(.43,1.65),new THREE.Vector2(.27,1.76),
+  new THREE.Vector2(0,1.79)
+ ];
+ const bodyGeo=new THREE.LatheGeometry(profile,32);
+ const shell=new THREE.Mesh(bodyGeo,outline);shell.scale.set(1.075,1.035,1.075);shell.position.y=.01;g.add(shell);
+ const body=new THREE.Mesh(bodyGeo,suit);body.castShadow=true;body.receiveShadow=true;g.add(body);
+ // Distinct little boots, partially tucked into the suit.
+ for(const side of [-1,1]){
+  const boot=new THREE.Mesh(new THREE.SphereGeometry(.25,20,14),suit);
+  boot.scale.set(.9,.72,1.25);boot.position.set(side*.27,.2,.02);boot.castShadow=true;g.add(boot);
+  const bootEdge=new THREE.Mesh(boot.geometry,outline);bootEdge.scale.copy(boot.scale).multiplyScalar(1.07);bootEdge.position.copy(boot.position);g.add(bootEdge);
+ }
+ // Backpack with dark cartoon outline and rounded corners.
+ const packGeo=new THREE.BoxGeometry(.48,.88,.48);
+ const packEdge=new THREE.Mesh(packGeo,outline);packEdge.scale.set(1.12,1.08,1.12);packEdge.position.set(-.49,.96,-.03);g.add(packEdge);
+ const pack=new THREE.Mesh(packGeo,suit);pack.position.copy(packEdge.position);pack.castShadow=true;g.add(pack);
+ // Thick dark visor rim with curved reflective glass.
+ const visorGeo=new THREE.SphereGeometry(.43,32,20);
+ const visorRim=new THREE.Mesh(visorGeo,new THREE.MeshStandardMaterial({color:0x101923,roughness:.32,metalness:.35}));
+ visorRim.scale.set(1.12,.69,.39);visorRim.position.set(0,1.34,.43);g.add(visorRim);
+ const visor=new THREE.Mesh(visorGeo,glass);visor.scale.set(1.04,.62,.37);visor.position.set(0,1.37,.47);visor.castShadow=true;g.add(visor);
+ const shine=new THREE.Mesh(new THREE.SphereGeometry(.105,14,10),new THREE.MeshBasicMaterial({color:0xffffff}));
+ shine.scale.set(1,.52,.25);shine.position.set(-.16,1.52,.78);g.add(shine);
+ const groundShadow=new THREE.Mesh(new THREE.CircleGeometry(.78,28),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.38,depthWrite:false}));
+ groundShadow.rotation.x=-Math.PI/2;groundShadow.position.y=.025;g.add(groundShadow);
  scene.add(g);avatars.set(p.id,g);return g;
 }
 function syncAvatar(p){if(!scene||!p?.id)return;let g=avatars.get(p.id)||createAvatar(p);g.position.set(p.x||0,0,p.z||0);g.rotation.y=-(p.rotation||0);g.visible=p.alive!==false;const body=g.children[0];if(body?.children)body.children.forEach(part=>part.material.color.setHex(p.color||0x2589ff));}
 function resize3D(){if(!renderer||!camera)return;const host=$("gameCanvasContainer"),w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-function animate(t=0){if(!worldReady)return;requestAnimationFrame(animate);const dt=Math.min(.05,(t-lastFrame)/1000||.016);lastFrame=t;const me=players.get(myId);if(me){const target=new THREE.Vector3(me.x,0,me.z);const desired=new THREE.Vector3(me.x+8,10,me.z+11);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(target.x,target.y+1,target.z);}else{camera.position.lerp(new THREE.Vector3(0,24,29),.04);camera.lookAt(0,0,0);}renderer.render(scene,camera);}
+function animate(t=0){if(!worldReady)return;requestAnimationFrame(animate);const dt=Math.min(.05,(t-lastFrame)/1000||.016);lastFrame=t;const me=players.get(myId);if(me){const target=new THREE.Vector3(me.x,0,me.z);const desired=new THREE.Vector3(me.x+Math.sin(me.rotation||0)*7,5.4,me.z-Math.cos(me.rotation||0)*8);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(target.x,target.y+1.05,target.z);}else{camera.position.lerp(new THREE.Vector3(0,24,29),.04);camera.lookAt(0,0,0);}renderer.render(scene,camera);}
 window.addEventListener("resize",resize3D);
 function initWorld(){if(worldReady){resize3D();return;}if(!window.THREE)return notify("3D engine is loading. Please try again.");buildStation();}
 function updatePlayer(p){if(p?.id){players.set(p.id,{...players.get(p.id),...p});if(worldReady)syncAvatar(players.get(p.id));}}
