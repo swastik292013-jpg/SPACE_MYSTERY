@@ -60,23 +60,50 @@ function mat(color,metalness=.35,roughness=.55,emissive=0){return new THREE.Mesh
 function buildStation(){
  const T=THREE;
  const floor=new T.Mesh(new T.PlaneGeometry(48,40),mat(0x182a3d,.55,.7));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
- const grid=new T.GridHelper(48,48,0x17617a,0x18384c);grid.position.y=.025;scene.add(grid);
- function box(x,y,z,w,h,d,color){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(color,.55,.45));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
- // Connected modular station rooms and corridors.
+ function box(x,y,z,w,h,d,color,emissive=0){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(color,.55,.45,emissive));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;}
+ function room(x,z,w,d,color,trim,label){
+  box(x,.015,z,w,.12,d,color);
+  box(x,.18,z-d/2,w,.32,.22,0x263b50);box(x,.18,z+d/2,w,.32,.22,0x263b50);
+  box(x-w/2,.18,z,.22,.32,d,0x263b50);box(x+w/2,.18,z,.22,.32,d,0x263b50);
+  box(x,.105,z-d/2+0.3,w*.72,.045,.07,trim,trim);
+  const ring=new T.Mesh(new T.TorusGeometry(1.15,.075,8,32),mat(trim,.35,.25,trim));ring.rotation.x=Math.PI/2;ring.position.set(x,.23,z);scene.add(ring);
+  const lamp=new T.PointLight(trim,13,11);lamp.position.set(x,3,z);scene.add(lamp);
+  const sign=box(x,2.45,z-d/2+.32,Math.min(w*.65,5),.48,.12,0x10283b);
+  const glow=box(x,2.45,z-d/2+.24,Math.min(w*.55,4.3),.055,.035,trim,trim);
+ }
+ // Main deck and seven themed rooms, joined by a broad central concourse.
  box(0,-.12,0,46,.25,38,0x0d1b2b);
- [[-15,-12],[15,-12],[-15,12],[15,12],[0,0]].forEach(([x,z],i)=>{
-  box(x,0.02,z,10,.12,8,[0x263b50,0x253e55,0x263c52,0x273e53,0x29475d][i]);
-  const c=[0x19c8e8,0x37e6a0,0xa78bfa,0xffb84d,0x20d9d2][i];
-  const ring=new T.Mesh(new T.TorusGeometry(1.2,.09,8,32),mat(c,.4,.25,c));ring.rotation.x=Math.PI/2;ring.position.set(x,1.1,z);scene.add(ring);
-  const core=new T.Mesh(new T.CylinderGeometry(.7,.9,.45,20),mat(0x233b52,.8,.3));core.position.set(x,.3,z);scene.add(core);
- });
- // Outer walls, with openings toward the center.
+ room(-15,-12,10,8,0x24394e,0x26d9ff);       // Navigation
+ room(15,-12,10,8,0x29384c,0xffa63d);        // Reactor
+ room(-15,12,10,8,0x263c50,0x49e39b);        // Bio lab
+ room(15,12,10,8,0x30334f,0xb18cff);         // Observatory
+ room(0,0,10,8,0x29475d,0x20d9d2);           // Central hub
+ room(0,-12,8,7,0x3b304b,0xff65c5);          // Comms
+ room(0,12,8,7,0x3d3a2a,0xffd34f);           // Storage
+ // Colored corridors and directional light strips.
+ const strips=[[-10,-12,0x26d9ff],[10,-12,0xffa63d],[-10,12,0x49e39b],[10,12,0xb18cff],[0,-7,0xff65c5],[0,7,0xffd34f]];
+ strips.forEach(([x,z,c])=>{box(x,.055,z,2.8,.06,1.1,c,c);const l=new T.PointLight(c,5,6);l.position.set(x,1.4,z);scene.add(l);});
+ for(let x=-21;x<=21;x+=3){box(x,.035,0,.035,.035,8,0x087e9b);}
+ for(let z=-17;z<=17;z+=3){box(0,.04,z,8,.035,.035,0x087e9b);}
+ // Reactor machinery, lab tanks, navigation consoles and observatory dish.
+ for(let i=0;i<4;i++){
+  const a=i*Math.PI/2, x=15+Math.cos(a)*2.3, z=-12+Math.sin(a)*2.3;
+  const core=new T.Mesh(new T.CylinderGeometry(.38,.55,1.9,16),mat(0x53677c,.8,.25,0xff9b35));core.position.set(x,1,z);scene.add(core);
+  const ring=new T.Mesh(new T.TorusGeometry(.85,.07,8,32),mat(0xffa63d,.4,.2,0xffa63d));ring.position.set(x,1,z);scene.add(ring);
+ }
+ for(let i=0;i<3;i++){
+  const tank=new T.Mesh(new T.CylinderGeometry(.55,.55,2.4,18),new T.MeshStandardMaterial({color:0x54d9bd,transparent:true,opacity:.42,metalness:.4,roughness:.2}));tank.position.set(-17+i*2,1.25,12);scene.add(tank);
+  const cap=new T.Mesh(new T.CylinderGeometry(.58,.58,.12,18),mat(0x4be39b,.7,.25));cap.position.set(-17+i*2,2.48,12);scene.add(cap);
+ }
+ for(let i=0;i<3;i++){
+  const desk=box(-16+i*2.1,1,-13.8,1.5,1.1,.65,0x344d66);
+  box(-16+i*2.1,1.58,-13.42,1.2,.48,.06,0x28d9f2,0x168ca8);
+ }
+ const dish=new T.Mesh(new T.SphereGeometry(1.65,24,12,0,Math.PI*2,0,Math.PI/2),mat(0x8e9db6,.8,.25));dish.position.set(15,2.3,12);dish.rotation.x=Math.PI;scene.add(dish);
+ // Outer hull with bright warning stripes.
  const wallColor=0x233a50;
  box(0,1.5,-19,46,3,.4,wallColor);box(0,1.5,19,46,3,.4,wallColor);box(-23,1.5,0,.4,3,38,wallColor);box(23,1.5,0,.4,3,38,wallColor);
- // Neon floor strips and ceiling light panels.
- for(let x=-20;x<=20;x+=5){box(x,.035,0,.035,.035,34,0x087e9b);}
- for(let z=-15;z<=15;z+=5){box(0,.04,z,42,.035,.035,0x087e9b);}
- for(const [x,z] of [[0,0],[-15,-12],[15,-12],[-15,12],[15,12]]){const lamp=new T.PointLight(0x18bde9,18,12);lamp.position.set(x,3,z);scene.add(lamp);}
+ for(let x=-20;x<=20;x+=2){box(x,.22,-18.72,.8,.08,.06,x%4===0?0xffb13b:0x1d6075);}
 }
 function buildTasks(){taskPositions.forEach(([x,z],i)=>{const g=new THREE.Group();const base=new THREE.Mesh(new THREE.BoxGeometry(1.2,1.25,.85),mat(0x29435b,.7,.3));base.position.y=.65;g.add(base);const screen=new THREE.Mesh(new THREE.BoxGeometry(.88,.55,.06),mat(0x1bc5e9,.35,.2,0x087b9a));screen.position.set(0,.85,.46);g.add(screen);g.position.set(x,0,z);g.userData.taskIndex=i;scene.add(g);taskObjects.push(g);});}
 function createPlayerModel(color){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.CylinderGeometry(.48,.56,1.05,16),mat(color,.35,.4));body.position.y=.85;g.add(body);const dome=new THREE.Mesh(new THREE.SphereGeometry(.5,20,14),mat(color,.25,.3));dome.scale.set(1,.65,.85);dome.position.y=1.28;g.add(dome);const visor=new THREE.Mesh(new THREE.SphereGeometry(.31,18,12),new THREE.MeshStandardMaterial({color:0x9beaff,metalness:.8,roughness:.12,emissive:0x124c6c,emissiveIntensity:.6}));visor.scale.set(1,.65,.35);visor.position.set(0,1.22,.39);g.add(visor);const pack=new THREE.Mesh(new THREE.BoxGeometry(.55,.65,.35),mat(0x26384c,.7,.4));pack.position.set(0,.8,-.48);g.add(pack);return g;}
