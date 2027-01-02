@@ -17,3 +17,16 @@ main{position:relative;z-index:1}.screen{display:none;min-height:calc(100vh - 76
 .game-hud{z-index:4}
 #joystickArea{touch-action:none;user-select:none}
 @media(max-width:760px){.game-screen{min-height:calc(100dvh - 64px)}#gameCanvasContainer{inset:0}}
+
+
+/* Polished cartoon sci-fi game HUD */
+.game-screen{background:#101923}
+.hud-card{border:2px solid #6a8799;border-radius:14px;background:rgba(13,27,41,.94);box-shadow:0 5px 0 rgba(0,0,0,.25),0 12px 28px #0005}
+.role-pill{border:2px solid #6a8799;border-radius:999px;background:#152b3d;color:#fff;box-shadow:0 4px 0 #07111b}
+.game-actions button{border:2px solid #8aa6b6;border-radius:13px;background:linear-gradient(#29475d,#142c40);box-shadow:0 4px 0 #07111b;color:#fff;font-weight:700}
+.game-actions button:active{transform:translateY(3px);box-shadow:0 1px 0 #07111b}
+.game-actions .action-main{background:linear-gradient(#ffcf55,#e18a27);border-color:#ffe39a;color:#30200b}
+.progress-track{height:8px;border-radius:9px;overflow:hidden;background:#263b4b}
+.progress-track div{border-radius:9px;background:linear-gradient(90deg,#5ce6a8,#d4ef70)}
+.notification{border:2px solid #8aa6b6;border-radius:12px;background:#172e42;box-shadow:0 6px 20px #0006}
+@media(max-width:760px){.hud-card{border-radius:11px}.game-actions button{border-radius:11px}}
