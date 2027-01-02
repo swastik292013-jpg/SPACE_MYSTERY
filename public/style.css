@@ -46,3 +46,36 @@ main{position:relative;z-index:1}.screen{display:none;min-height:calc(100vh - 76
  .hud-card{max-height:34%;width:168px}
  #joystickArea{display:block;width:112px;height:112px;bottom:22px}
 }
+
+
+/* Consistent widescreen gameplay layout on desktop and mobile */
+html,body{width:100%;min-height:100%;margin:0}
+.game-screen{width:100%;height:calc(100svh - 76px);min-height:0;aspect-ratio:auto}
+#gameCanvasContainer{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#gameCanvasContainer canvas{width:100%!important;height:100%!important;display:block}
+.rotate-prompt{display:none}
+@media (max-width:900px) and (orientation:portrait){
+ .game-screen .rotate-prompt{display:flex;position:absolute;z-index:30;inset:0;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;background:rgba(3,9,17,.97);color:#f3fbff}
+ .rotate-phone{font-size:76px;line-height:1;color:#58e5ef;transform:rotate(-90deg);margin-bottom:12px}
+ .rotate-prompt h2{font:700 clamp(18px,5vw,28px) Orbitron;letter-spacing:1.5px;margin:8px 0}
+ .rotate-prompt p{max-width:300px;color:#a9c1d0;font-size:16px}
+ .rotate-prompt button{margin-top:18px;padding:13px 18px;border:1px solid #62e9f0;border-radius:9px;background:#0c6074;color:white;font:700 11px Orbitron;letter-spacing:1px}
+}
+@media (max-width:900px) and (orientation:landscape){
+ .topbar{height:0;min-height:0;padding:0;border:0;overflow:hidden}
+ .game-screen{height:100svh;height:100dvh;min-height:0}
+ .game-header{height:36px;padding:4px 12px}
+ .game-header b{font-size:10px}
+ .hud-card{top:43px;left:10px;width:clamp(145px,22vw,205px);padding:8px;max-height:48%}
+ .hud-label{font-size:9px;margin-bottom:5px}
+ .task-line{font-size:12px;padding:1px 0}
+ .role-pill{top:43px;right:10px;padding:7px 11px}
+ .game-actions{right:12px;bottom:10px;gap:6px}
+ .game-actions button{width:clamp(55px,9vw,72px);height:clamp(42px,11vh,55px);font-size:9px}
+ #joystickArea{display:block;left:12px;bottom:10px;width:clamp(82px,17vh,112px);height:clamp(82px,17vh,112px)}
+ #joystickKnob{width:38px;height:38px;margin:-19px}
+ .mobile-hint{display:none}
+}
+@media (min-width:901px){
+ .game-screen{height:calc(100svh - 76px);min-height:480px}
+}
