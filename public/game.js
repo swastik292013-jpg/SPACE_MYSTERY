@@ -154,6 +154,16 @@ function syncAvatar(p){
 function resize3D(){if(!renderer||!camera)return;const host=$("gameCanvasContainer"),w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 function animate(t=0){if(!worldReady)return;requestAnimationFrame(animate);const dt=Math.min(.05,(t-lastFrame)/1000||.016);lastFrame=t;const me=players.get(myId);if(me){const target=new THREE.Vector3(me.x,0,me.z);const desired=new THREE.Vector3(me.x+Math.sin(me.rotation||0)*7,5.4,me.z-Math.cos(me.rotation||0)*8);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(target.x,target.y+1.05,target.z);}else{camera.position.lerp(new THREE.Vector3(0,24,29),.04);camera.lookAt(0,0,0);}renderer.render(scene,camera);}
 window.addEventListener("resize",resize3D);
+if(window.ResizeObserver){const gameResizeObserver=new ResizeObserver(()=>resize3D());const gameHost=$("gameCanvasContainer");if(gameHost)gameResizeObserver.observe(gameHost);}
+async function enterLandscape(){
+ const target=$("gameScreen");
+ try{if(target&&!document.fullscreenElement)await target.requestFullscreen?.();}
+ catch(e){}
+ try{if(screen.orientation?.lock)await screen.orientation.lock("landscape");}
+ catch(e){notify("Please rotate your phone sideways to play.");}
+ resize3D();
+}
+$("landscapeButton")?.addEventListener("click",enterLandscape);
 function initWorld(){if(worldReady){resize3D();return;}if(!window.THREE)return notify("3D engine is loading. Please try again.");buildStation();}
 function updatePlayer(p){if(p?.id){players.set(p.id,{...players.get(p.id),...p});if(worldReady)syncAvatar(players.get(p.id));}}
 function syncPlayers(ps){players.clear();(ps||[]).forEach(updatePlayer);}
