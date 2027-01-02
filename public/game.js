@@ -27,8 +27,12 @@ const roomDefs=[{x:-15,y:-12,w:10,h:8,c:"#1e526c",edge:"#36d9ff",name:"NAVIGATIO
 function worldPoint(x,y,w,h){return {x:w/2+(x/46)*w*.92,y:h/2+(y/38)*h*.92};}
 function drawMap(w,h){
   ctx.fillStyle="#080e18";ctx.fillRect(0,0,w,h);
-  const scale=Math.min(w/49,h/41),ox=(w-46*scale)/2,oy=(h-38*scale)/2;
-  ctx.save();ctx.translate(ox,oy);ctx.scale(scale,scale);
+  // Space outside the station hull
+  const stars=[[.08,.12],[.19,.78],[.32,.08],[.72,.14],[.88,.26],[.93,.72],[.67,.88],[.42,.91],[.12,.46],[.81,.53]];
+  stars.forEach((p,i)=>{ctx.fillStyle=i%2?"#8bbbd0":"#e4f8ff";ctx.globalAlpha=.45;ctx.beginPath();ctx.arc(p[0]*w,p[1]*h,i%3===0?1.5:1,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;
+  // Fit the complete station to the available game viewport, with safe margins.
+  const scale=Math.max(1,Math.min((w-36)/48,(h-36)/40));
+  ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,scale);
   // Deep-space backdrop and station hull
   ctx.fillStyle="#0b1420";ctx.fillRect(-23,-19,46,38);
   for(let y=-18;y<19;y+=1.2)for(let x=-22;x<23;x+=1.2){
@@ -113,7 +117,7 @@ function drawCrewmate(p){
   ctx.fillStyle="rgba(255,255,255,.78)";ctx.beginPath();ctx.ellipse(-.16,-.31,.12,.045,-.4,0,Math.PI*2);ctx.fill();
   ctx.restore();
 }
-function draw(){if(!worldReady)return;const host=$("gameCanvasContainer"),w=host.clientWidth,h=host.clientHeight;ctx.clearRect(0,0,w,h);drawMap(w,h);requestAnimationFrame(draw);}
+function draw(){if(!worldReady)return;const host=$("gameCanvasContainer"),w=host.clientWidth,h=host.clientHeight;if(w&&h){ctx.setTransform(Math.min(devicePixelRatio||1,2),0,0,Math.min(devicePixelRatio||1,2),0,0);ctx.clearRect(0,0,w,h);drawMap(w,h);}requestAnimationFrame(draw);}
 function updatePlayer(p){if(p?.id)players.set(p.id,{...players.get(p.id),...p});}
 function syncPlayers(ps){players.clear();(ps||[]).forEach(updatePlayer);}
 function showTasks(ts){myTasks=Array.isArray(ts)?ts:[];completedTasks.clear();const list=$("taskList");if(!list)return;list.innerHTML="";myTasks.forEach(t=>{const row=document.createElement("div");row.className="task-line";row.textContent="○ "+t.name;list.append(row);});progress();}
