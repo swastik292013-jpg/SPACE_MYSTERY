@@ -117,17 +117,17 @@ function createAvatar(p){
  ];
  const bodyGeo=new THREE.LatheGeometry(profile,32);
  const shell=new THREE.Mesh(bodyGeo,outline);shell.scale.set(1.075,1.035,1.075);shell.position.y=.01;g.add(shell);
- const body=new THREE.Mesh(bodyGeo,suit);body.castShadow=true;body.receiveShadow=true;g.add(body);
+ const body=new THREE.Mesh(bodyGeo,suit);body.userData.suitPart=true;body.castShadow=true;body.receiveShadow=true;g.add(body);
  // Distinct little boots, partially tucked into the suit.
  for(const side of [-1,1]){
   const boot=new THREE.Mesh(new THREE.SphereGeometry(.25,20,14),suit);
-  boot.scale.set(.9,.72,1.25);boot.position.set(side*.27,.2,.02);boot.castShadow=true;g.add(boot);
+  boot.scale.set(.9,.72,1.25);boot.position.set(side*.27,.2,.02);boot.userData.suitPart=true;boot.castShadow=true;g.add(boot);
   const bootEdge=new THREE.Mesh(boot.geometry,outline);bootEdge.scale.copy(boot.scale).multiplyScalar(1.07);bootEdge.position.copy(boot.position);g.add(bootEdge);
  }
  // Backpack with dark cartoon outline and rounded corners.
  const packGeo=new THREE.BoxGeometry(.48,.88,.48);
  const packEdge=new THREE.Mesh(packGeo,outline);packEdge.scale.set(1.12,1.08,1.12);packEdge.position.set(-.49,.96,-.03);g.add(packEdge);
- const pack=new THREE.Mesh(packGeo,suit);pack.position.copy(packEdge.position);pack.castShadow=true;g.add(pack);
+ const pack=new THREE.Mesh(packGeo,suit);pack.position.copy(packEdge.position);pack.userData.suitPart=true;pack.castShadow=true;g.add(pack);
  // Thick dark visor rim with curved reflective glass.
  const visorGeo=new THREE.SphereGeometry(.43,32,20);
  const visorRim=new THREE.Mesh(visorGeo,new THREE.MeshStandardMaterial({color:0x101923,roughness:.32,metalness:.35}));
@@ -139,7 +139,18 @@ function createAvatar(p){
  groundShadow.rotation.x=-Math.PI/2;groundShadow.position.y=.025;g.add(groundShadow);
  scene.add(g);avatars.set(p.id,g);return g;
 }
-function syncAvatar(p){if(!scene||!p?.id)return;let g=avatars.get(p.id)||createAvatar(p);g.position.set(p.x||0,0,p.z||0);g.rotation.y=-(p.rotation||0);g.visible=p.alive!==false;const body=g.children[0];if(body?.children)body.children.forEach(part=>part.material.color.setHex(p.color||0x2589ff));}
+function syncAvatar(p){
+ if(!scene||!p?.id)return;
+ let g=avatars.get(p.id)||createAvatar(p);
+ g.position.set(p.x||0,0,p.z||0);
+ g.rotation.y=-(p.rotation||0);
+ g.visible=p.alive!==false;
+ // Recolour every suit component, including the main shell, boots and backpack.
+ g.traverse(o=>{
+  if(!o.isMesh||!o.material)return;
+  if(o.userData.suitPart&&o.material.color)o.material.color.setHex(p.color||0x2589ff);
+ });
+}
 function resize3D(){if(!renderer||!camera)return;const host=$("gameCanvasContainer"),w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 function animate(t=0){if(!worldReady)return;requestAnimationFrame(animate);const dt=Math.min(.05,(t-lastFrame)/1000||.016);lastFrame=t;const me=players.get(myId);if(me){const target=new THREE.Vector3(me.x,0,me.z);const desired=new THREE.Vector3(me.x+Math.sin(me.rotation||0)*7,5.4,me.z-Math.cos(me.rotation||0)*8);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(target.x,target.y+1.05,target.z);}else{camera.position.lerp(new THREE.Vector3(0,24,29),.04);camera.lookAt(0,0,0);}renderer.render(scene,camera);}
 window.addEventListener("resize",resize3D);
