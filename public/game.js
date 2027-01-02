@@ -37,6 +37,8 @@ function makeRoom(parent,x,z,w,d,floorColor,trimColor,name){
  wall(parent,x+(gap/2+halfW/2),z-d/2,halfW,.22);
  wall(parent,x-w/2,z-(gap/2+halfD/2),.22,halfD);
  wall(parent,x-w/2,z+(gap/2+halfD/2),.22,halfD);
+ wall(parent,x+w/2,z-(gap/2+halfD/2),.22,halfD);
+ wall(parent,x+w/2,z+(gap/2+halfD/2),.22,halfD);
  // illuminated nameplate
  const sign=box(parent,x,2.65,z-d/2+.28,Math.min(w*.7,7),.42,.12,mat(trimColor,.35,.5));
  const glow=new THREE.PointLight(trimColor,1.15,7);glow.position.set(x,2.8,z-d/2+.6);parent.add(glow);
