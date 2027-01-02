@@ -33,10 +33,10 @@ function makeRoom(parent,x,z,w,d,floorColor,trimColor,name){
  for(let zz=z-d/2+1;zz<z+d/2;zz+=2)box(parent,x,.113,zz,w-.25,.012,.025,line);
  // partial perimeter walls leave an opening toward central corridors
  const gap=3.2,halfW=(w-gap)/2,halfD=(d-gap)/2;
- wall(parent,x-w/2+halfW/2,z,halfW,d*.0||.22);
- wall(parent,x+w/2-halfW/2,z,halfW,.22);
- wall(parent,x,z-d/2+halfD/2,.22,halfD);
- wall(parent,x,z+d/2-halfD/2,.22,halfD);
+ wall(parent,x-(gap/2+halfW/2),z-d/2,halfW,.22);
+ wall(parent,x+(gap/2+halfW/2),z-d/2,halfW,.22);
+ wall(parent,x-w/2,z-(gap/2+halfD/2),.22,halfD);
+ wall(parent,x-w/2,z+(gap/2+halfD/2),.22,halfD);
  // illuminated nameplate
  const sign=box(parent,x,2.65,z-d/2+.28,Math.min(w*.7,7),.42,.12,mat(trimColor,.35,.5));
  const glow=new THREE.PointLight(trimColor,1.15,7);glow.position.set(x,2.8,z-d/2+.6);parent.add(glow);
